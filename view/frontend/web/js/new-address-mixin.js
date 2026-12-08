@@ -14,7 +14,7 @@ define([
             this._super(address);
 
             if (address.postcode !== null) {
-                taggrsAjaxEvent('addshippinginfo', () => {}, 1);
+                taggrsAjaxEvent('addshippinginfo', () => {}, 1, true);
             }
 
 

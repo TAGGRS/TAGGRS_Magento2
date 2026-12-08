@@ -10,7 +10,7 @@ define([
         return wrapper.wrap(setPaymentInformationAction, function (originalAction, messageContainer, paymentData, skipBilling) {
             //Your extras logic here
             //Add extended functionality here
-            taggrsAjaxEvent('addpaymentinfo');
+            taggrsAjaxEvent('addpaymentinfo', () => {}, 1, true);
 
             return originalAction(messageContainer, paymentData, skipBilling);
         });

@@ -62,10 +62,45 @@ window.taggersEventsConfig = $eventsConfig;
 window.taggrsDebugMode = $debugMode;
 
 const eventTriggeredCounter = {};
+const TAGGRS_PERSISTED_COUNTER_KEY = 'taggrs_dl_event_counter';
 
+function taggrsReadPersistedCounter() {
+    try {
+        return JSON.parse(window.sessionStorage.getItem(TAGGRS_PERSISTED_COUNTER_KEY)) || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function taggrsWritePersistedCounter(counter) {
+    try {
+        window.sessionStorage.setItem(TAGGRS_PERSISTED_COUNTER_KEY, JSON.stringify(counter));
+    } catch (e) {
+        // sessionStorage unavailable (private mode / disabled): fall back to per-page limiting
+    }
+}
+
+// A completed order ends the checkout: allow checkout events again for the next order
+if (document.body && document.body.classList.contains('checkout-onepage-success')) {
+    try { window.sessionStorage.removeItem(TAGGRS_PERSISTED_COUNTER_KEY); } catch (e) {}
+} else {
+    document.addEventListener('DOMContentLoaded', () => {
+        if (document.body.classList.contains('checkout-onepage-success')) {
+            try { window.sessionStorage.removeItem(TAGGRS_PERSISTED_COUNTER_KEY); } catch (e) {}
+        }
+    });
+}
+
+let taggrsQuoteDataRequest = null;
+
+// Reuses a request that is still running, so callers (e.g. removing an item right after opening the
+// minicart) wait for the same, most recent quote data instead of racing a second request.
 function taggrsReloadQuoteData() {
+    if (taggrsQuoteDataRequest !== null) {
+        return taggrsQuoteDataRequest;
+    }
 
-    return fetch('$quoteDataUrl')
+    taggrsQuoteDataRequest = fetch('$quoteDataUrl', { credentials: 'same-origin' })
         .then(response => {
             if (!response.ok) {
                 console.warn('GET request failed');
@@ -73,9 +108,22 @@ function taggrsReloadQuoteData() {
             return response.json()
         })
         .then(data => {
-            window.taggrsQuoteData = data;
-            console.log('Quote data reloaded');
+            window.taggrsQuoteData = data || {};
+            if (window.taggrsDebugMode) {
+                console.log('Quote data reloaded');
+            }
         })
+        .catch(e => console.warn(e))
+        .finally(() => {
+            taggrsQuoteDataRequest = null;
+        });
+
+    return taggrsQuoteDataRequest;
+}
+
+// Resolves when quote data is loaded: immediately when it is, otherwise after the running (or a new) request
+function taggrsWaitForQuoteData() {
+    return taggrsQuoteDataRequest !== null ? taggrsQuoteDataRequest : taggrsReloadQuoteData();
 }
 
 function taggrsLoadUserData(callback) {
@@ -125,17 +173,26 @@ function taggrsPush(dataLayer, reloadUserData) {
     }
 }
 
-function taggrsAjaxEvent(eventName, callback, limit) {
+/**
+ * @param {string} eventName
+ * @param {function} [callback]
+ * @param {number} [limit]   max number of times the event may fire
+ * @param {boolean} [persist] count across page loads (sessionStorage) instead of per page
+ */
+function taggrsAjaxEvent(eventName, callback, limit, persist) {
 
     if (typeof limit !== "undefined") {
-        if (eventTriggeredCounter.hasOwnProperty(eventName) && eventTriggeredCounter[eventName] >= limit ) {
-            return;
+        const counter = persist ? taggrsReadPersistedCounter() : eventTriggeredCounter;
+        const count = counter.hasOwnProperty(eventName) ? counter[eventName] : 0;
+
+        if (count >= limit) {
+            return Promise.resolve();
         }
 
-        if (!eventTriggeredCounter.hasOwnProperty(eventName)) {
-            eventTriggeredCounter[eventName] = 1;
-        } else {
-            eventTriggeredCounter[eventName]++;
+        counter[eventName] = count + 1;
+
+        if (persist) {
+            taggrsWritePersistedCounter(counter);
         }
     }
 
@@ -159,3 +216,4 @@ function taggrsAjaxEvent(eventName, callback, limit) {
 JS;
 ?>
 <?= /* @noEscape */ $secureRenderer->renderTag( 'script', [ 'type' => 'text/javascript' ], $helpersScript, false ); ?>
+<?php if (isset($hyvaCsp)) { $hyvaCsp->registerInlineScript(); } ?>
