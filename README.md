@@ -1,6 +1,11 @@
 # Taggrs GTM DataLayer for Magento 2
 This extension collect eccommerce data from Magento 2 and pushes it to the Google Tag Manager DataLayer.
 
+## Requirements
+- Magento Open Source / Adobe Commerce 2.4.7, 2.4.8 or 2.4.9
+- PHP 8.1 or higher (as supported by your Magento version)
+- For the Hyvä theme: also install [taggrs/magento2-hyva-data-layer](https://github.com/TAGGRS/TAGGRS_Magento2_Hyva)
+
 ## Installation
 Set your Magento store to maintenance mode.
 ```bash
@@ -12,7 +17,7 @@ composer require taggrs/magento2-data-layer
 ```
 Enable module and perform database upgrade.
 ```bash
-bin/magento setup:upgrage
+bin/magento setup:upgrade
 ```
 Perform dependency-injection compilation.
 ```bash
@@ -34,9 +39,22 @@ The configuration for this extension is located at
 
 ### Google Tag Manager Settings
 This tab is to configure GTM. 
-1. **Google Tag Manager Code** enter your GTM- tracking code.
-2. **Measurements API secret** enter your Google Measurements API secret.
-3. **Subdomain for Enhanced Tracking Script** enter your subdomain for enhanced tracking.
+1. **Google Tag Manager Code** enter your GTM- tracking code. Not needed when a Container Identifier is used.
+2. **Google Tag Manager URL** optional, default `www.googletagmanager.com` (without `https://`). For TAGGRS server side
+   tracking, enter your TAGGRS subdomain. The configured host is automatically allowed in Magento's Content Security Policy.
+3. **Container Identifier** optional, TAGGRS enhanced tracking. When filled in together with the Google Tag Manager URL,
+   `https://{subdomain}/{identifier}.js` (and the `.html` noscript variant) is loaded instead of the GTM snippet, and no
+   GTM container ID is printed in the page. Leave empty to keep the classic GTM snippet.
+4. **Measurements API secret** / **Measurement ID** enter your GA4 Measurement Protocol credentials, used by the
+   server side `purchase` event (Events > *Purchase via Measurement API*). Failures of this request are logged and never
+   block placing an order.
+
+### Prices
+**Send prices excluding tax (GA4)**
+- *No* (default): prices as before. `items[].price` includes tax in cart and checkout events, and `value` is the grand
+  total including tax and shipping.
+- *Yes*: as recommended by GA4. `items[].price` excludes tax, and `value` is the sum of the items excluding tax, after
+  discount, without shipping. Changing this setting changes the revenue reported in GA4.
 
 ### Events
 Per-event settings to enable or disable measuring
@@ -133,3 +151,48 @@ This event is triggered on the Checkout Thank You page. Because in some cases cu
 
 #### Checkout Thank You page
 This DataLayer is rendered in the backend using [Taggrs\DataLayer\Block\Event\Purchase](Block/Event/Purchase.php).
+
+## Changelog
+
+### 1.1.0 (2026-12-08)
+Compatibility
+- Compatible with Magento 2.4.9 / PHP 8.4, still compatible with Magento 2.4.7 and 2.4.8.
+- `composer.json` now declares its requirements (PHP >= 8.1 and the Magento modules it uses).
+- `module.xml` uses the URN schema location (the relative path broke installations in `vendor/`) and declares its
+  module sequence; the unused `setup_version` was removed.
+- Removed the unused `Plugin/ApiDataLayer` class, which depended on a package that is not installed.
+
+New
+- TAGGRS enhanced tracking script: new setting *Container Identifier*. The configured tracking host is added to the
+  Content Security Policy automatically.
+- New setting *Prices > Send prices excluding tax (GA4)* (default *No*, so existing shops are unchanged).
+
+Fixes
+- `purchase` via the Measurement API can no longer break placing an order: errors are caught and logged, with a
+  3 second timeout. Uses Magento's HTTP client instead of Guzzle. The `client_id` is now taken from the `_ga` cookie in
+  the format GA expects (`<random>.<timestamp>`), with a generated id as fallback, and the `coupon` is sent.
+  In debug mode the payload (without API secret) is logged to `system.log`.
+- `add_shipping_info` and `add_payment_info` fire once per checkout, also after reloading the page; `add_shipping_info`
+  now also fires for logged-in customers with a saved address.
+- `remove_from_cart` from the Luma minicart no longer gets lost when an item is removed right after opening the minicart.
+- `add_to_cart.value` is the value of the added product, not of the whole cart.
+- Configurable products use the parent SKU as `item_id` and the child SKU as `item_variant` in all quote based events.
+- `view_item_list` uses the final price (special price, catalog price rules), also on search results.
+- `currency` added to `view_item_list` and to `select_promotion` on the cart page; `coupon` added to `purchase`.
+- JSON in inline scripts is escaped, so product names containing `</script>` no longer break the page.
+- Inline scripts are registered with Hyvä's CSP (`$hyvaCsp`) when available.
+
+Upgrade notes
+- Run `bin/magento setup:upgrade && bin/magento setup:di:compile && bin/magento setup:static-content:deploy`:
+  constructors of several classes changed.
+- When using the Hyvä module, update `taggrs/magento2-hyva-data-layer` to 1.1.0 as well.
+
+### 1.0.13 (2026-06-23)
+- Bulk-load categories and resolve configurable SKUs without extra queries.
+- Non-AJAX `add_to_cart` delivered through the session and the `taggrs_dl_pending` cookie (moved from the Hyvä module).
+- Only load quote data when `remove_from_cart` tracking is enabled; fetch it before pushing `remove_from_cart`.
+- Prefer the `FPID` cookie over `_ga` as Measurement API `client_id`.
+- Skip loading the quote when there is no active cart; fixed the escaped GTM URL and wrong `item_id` values.
+
+### 1.0.0 – 1.0.12 (2024-05 – 2025-03)
+Initial releases. See the [git history](https://github.com/TAGGRS/TAGGRS_Magento2/commits/main) for details.
