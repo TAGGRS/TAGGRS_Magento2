@@ -2,12 +2,11 @@
 
 namespace Taggrs\DataLayer\Observer;
 
-use GuzzleHttp\Client;
 use Magento\Checkout\Model\Session;
 use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
+use Magento\Framework\HTTP\Client\CurlFactory;
 use Magento\Framework\Stdlib\CookieManagerInterface;
 use Magento\Sales\Api\Data\OrderInterface;
 use Magento\Sales\Api\OrderRepositoryInterface;
@@ -18,6 +17,10 @@ use Taggrs\DataLayer\Helper\UserDataHelper;
 
 class PurchaseEvent implements ObserverInterface
 {
+    private const API_URL = 'https://www.google-analytics.com/mp/collect';
+
+    private const TIMEOUT_SECONDS = 3;
+
     private ScopeConfigInterface $config;
 
     private UserDataHelper $userDataHelper;
@@ -26,7 +29,9 @@ class PurchaseEvent implements ObserverInterface
 
     private CookieManagerInterface $cookieManager;
 
-    private Client $client;
+    private CurlFactory $curlFactory;
+
+    private LoggerInterface $logger;
 
     private StoreManagerInterface $storeManager;
 
@@ -34,10 +39,6 @@ class PurchaseEvent implements ObserverInterface
 
     private OrderRepositoryInterface $orderRepository;
 
-    /**
-     * @param ScopeConfigInterface $config
-     * @param CookieManagerInterface $cookieManager
-     */
     public function __construct(
         ScopeConfigInterface $config,
         CookieManagerInterface $cookieManager,
@@ -45,14 +46,16 @@ class PurchaseEvent implements ObserverInterface
         ProductViewDataHelper $productViewDataHelper,
         StoreManagerInterface $storeManager,
         OrderRepositoryInterface $orderRepository,
-        Client $client,
-        Session $checkoutSession
+        CurlFactory $curlFactory,
+        Session $checkoutSession,
+        LoggerInterface $logger
     ) {
         $this->config        = $config;
         $this->cookieManager = $cookieManager;
         $this->userDataHelper = $userDataHelper;
         $this->productViewDataHelper = $productViewDataHelper;
-        $this->client         = $client;
+        $this->curlFactory = $curlFactory;
+        $this->logger = $logger;
         $this->storeManager = $storeManager;
         $this->checkoutSession = $checkoutSession;
         $this->orderRepository = $orderRepository;
@@ -60,65 +63,106 @@ class PurchaseEvent implements ObserverInterface
 
     public function execute(Observer $observer)
     {
-        $logger = ObjectManager::getInstance()->get(LoggerInterface::class);
-
-        $eventEnabled = $this->config->getValue('taggrs_datalayer/events/purchase_via_measurement_api');
-
-        if (!$eventEnabled) {
+        if (!$this->config->getValue('taggrs_datalayer/events/purchase_via_measurement_api')) {
             return;
         }
 
-        $measurementId = $this->config->getValue('taggrs_datalayer/gtm/api_measurement_id');
-        $apiSecret = $this->config->getValue('taggrs_datalayer/gtm/api_secret');
+        $measurementId = (string)$this->config->getValue('taggrs_datalayer/gtm/api_measurement_id');
+        $apiSecret = (string)$this->config->getValue('taggrs_datalayer/gtm/api_secret');
 
+        if ($measurementId === '' || $apiSecret === '') {
+            return;
+        }
 
-        $url = 'https://www.google-analytics.com/mp/collect';
-        $url .= '?' . http_build_query(['measurement_id' => $measurementId, 'api_secret' => $apiSecret]);
+        // Sending the purchase event must never break placing the order.
+        try {
+            /** @var OrderInterface $order */
+            $order = $observer->getEvent()->getOrder();
 
-        /** @var OrderInterface $order */
-        $order = $observer->getEvent()->getOrder();
+            $url = self::API_URL . '?' . http_build_query([
+                'measurement_id' => $measurementId,
+                'api_secret' => $apiSecret,
+            ]);
 
-        $body = [
-            'client_id' => $this->getClientId(),
-            'events' => [
-                [
-                    'name' => 'purchase',
-                    'params' => [
-                        'ecommerce' => [
-                            'transaction_id' => $order->getIncrementId(),
-                            'currency' => $this->storeManager->getStore()->getCurrentCurrency()->getCode(),
-                            'value' => (float)$order->getGrandTotal(),
-                            'tax' => (float)$order->getTaxAmount(),
-                            'shipping' => (float)$order->getShippingAmount(),
-//                            'coupon' => $order->getCouponCode(),
-                            'items' => $this->productViewDataHelper->getItemsFromOrder($order),
-                            'user_data' => $this->getUserData($order)
+            $ecommerce = [
+                'transaction_id' => $order->getIncrementId(),
+                'currency' => $this->storeManager->getStore()->getCurrentCurrency()->getCode(),
+                'value' => $this->productViewDataHelper->getOrderValue($order),
+                'tax' => (float)$order->getTaxAmount(),
+                'shipping' => (float)$order->getShippingAmount(),
+            ];
+            if ($order->getCouponCode()) {
+                $ecommerce['coupon'] = $order->getCouponCode();
+            }
+            $ecommerce['items'] = $this->productViewDataHelper->getItemsFromOrder($order);
+            $ecommerce['user_data'] = $this->getUserData($order);
+
+            $body = [
+                'client_id' => $this->getClientId(),
+                'events' => [
+                    [
+                        'name' => 'purchase',
+                        'params' => [
+                            'ecommerce' => $ecommerce,
                         ]
                     ]
                 ]
-            ]
-        ];
+            ];
 
-        $jsonBody = json_encode($body);
-        $jsonBody = strtr($jsonBody, [':[]' => ':{}']);
+            $jsonBody = json_encode($body, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+            $jsonBody = strtr($jsonBody, [':[]' => ':{}']);
 
-        $res = $this->client->request('POST', $url, [
-            'headers' => [
-                'content-type' => 'application/json;charset=utf-8'
-            ],
-            'body' => $jsonBody,
-        ]);
+            if ($this->config->isSetFlag('taggrs_datalayer/gtm/debug_mode')) {
+                $this->logger->info(
+                    sprintf('Taggrs DataLayer: Measurement API purchase payload for order %s', $order->getIncrementId()),
+                    ['measurement_id' => $measurementId, 'payload' => $jsonBody]
+                );
+            }
 
+            $curl = $this->curlFactory->create();
+            $curl->setTimeout(self::TIMEOUT_SECONDS);
+            $curl->setOption(CURLOPT_CONNECTTIMEOUT, self::TIMEOUT_SECONDS);
+            $curl->addHeader('Content-Type', 'application/json;charset=utf-8');
+            $curl->post($url, $jsonBody);
+
+            $status = $curl->getStatus();
+            if ($status < 200 || $status >= 300) {
+                $this->logger->warning(sprintf(
+                    'Taggrs DataLayer: Measurement API purchase event for order %s returned HTTP %d',
+                    $order->getIncrementId(),
+                    $status
+                ));
+            }
+        } catch (\Throwable $e) {
+            $this->logger->error(
+                'Taggrs DataLayer: failed to send purchase event to Measurement API: ' . $e->getMessage(),
+                ['exception' => $e]
+            );
+        }
     }
 
-    private function getClientId(): ?string
+    /**
+     * GA client id: FPID (server-side GTM) or _ga cookie. The Measurement API rejects events without a
+     * client_id, so without either cookie (consent denied, blocked GTM) a random id in GA format is used:
+     * the purchase is then still counted, but not attributed to an existing session.
+     */
+    private function getClientId(): string
     {
         $fpid = $this->cookieManager->getCookie('FPID');
         if (!empty($fpid)) {
-            return $fpid;
+            return (string)$fpid;
         }
 
-        return $this->cookieManager->getCookie('_ga');
+        $ga = (string)$this->cookieManager->getCookie('_ga');
+        // _ga cookie: GA1.1.<random>.<timestamp>; the client id is the last two parts
+        if (preg_match('/^GA\d\.\d+\.(\d+\.\d+)$/', $ga, $matches)) {
+            return $matches[1];
+        }
+        if ($ga !== '') {
+            return $ga;
+        }
+
+        return random_int(100000000, 2147483647) . '.' . time();
     }
 
     private function getUserData(OrderInterface $order): array
