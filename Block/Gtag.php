@@ -79,7 +79,7 @@ class Gtag extends Template
      */
     public function getQuoteData(): string
     {
-        return json_encode($this->quoteDataHelper->getQuoteData());
+        return json_encode($this->quoteDataHelper->getQuoteData(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
@@ -105,6 +105,6 @@ class Gtag extends Template
     {
         return json_encode([
              'remove_from_cart' => (bool)$this->_scopeConfig->getValue('taggrs_datalayer/events/remove_from_cart', ScopeInterface::SCOPE_STORE),
-        ]);
+        ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 }
