@@ -4,24 +4,43 @@
 /** @var \Magento\Framework\View\Helper\SecureHtmlRenderer $secureRenderer */
 ?>
 
+<?php if ($block->isEnhancedScript()): ?>
 <?php
-if ( ! empty( $block->getGtmCode() ) ): ?>
-<?php
-    $url     = $escaper->escapeUrl( $block->getGtmUrl() );
-    $gtmCode = $escaper->escapeHtml( $block->getGtmCode() );
-
+    // TAGGRS enhanced (server side) tracking: https://{subdomain}/{container identifier}.js
+    // no escapeJs: it turns "-" into \u002D, which hides the ids from tag scanners. The identifier is
+    // restricted to [A-Za-z0-9_-] by TrackingScriptConfig, so HTML/URL escaping is enough.
+    $url        = $escaper->escapeUrl($block->getGtmUrl());
+    $identifier = $escaper->escapeHtml($block->getContainerIdentifier());
     $gtmTagScript = <<<JS
-
+    (function(w,d,s,l,i){
+        w[l]=w[l]||[];
+        w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
+        var f=d.getElementsByTagName(s)[0],
+            j=d.createElement(s);
+        j.async=true;
+        j.src='https://{$url}/'+i+'.js';
+        f.parentNode.insertBefore(j,f);
+    })(window,document,'script','dataLayer','{$identifier}');
+    JS;
+?>
+    <!-- Server Side Tracking by Taggrs.io -->
+    <?= /* @noEscape */ $secureRenderer->renderTag('script', ['type' => 'text/javascript'], $gtmTagScript, false); ?>
+<?php if (isset($hyvaCsp)) { $hyvaCsp->registerInlineScript(); } ?>
+    <!-- End Server Side Tracking by Taggrs.io -->
+<?php elseif (!empty($block->getGtmCode())): ?>
+<?php
+    $url     = $escaper->escapeUrl($block->getGtmUrl());
+    $gtmCode = $escaper->escapeHtml($block->getGtmCode());
+    $gtmTagScript = <<<JS
     (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
                     new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-                j=d.createElement(s),dl=l!='dataLayer'?'&amp;l='+l:'';j.async=true;j.src=
+                j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
                 'https://$url/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
     })(window,document,'script','dataLayer','$gtmCode');
-
     JS;
 ?>
     <?= /* @noEscape */ $secureRenderer->renderTag( 'script', [ 'type' => 'text/javascript' ], $gtmTagScript, false ); ?>
-
+<?php if (isset($hyvaCsp)) { $hyvaCsp->registerInlineScript(); } ?>
 <?php endif; ?>
 
 <?php

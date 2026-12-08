@@ -7,4 +7,13 @@
     <type name="Magento\Checkout\Controller\Cart\Delete">
         <plugin name="taggrs_datalayer_remove_from_cart"  type="Taggrs\DataLayer\Plugin\RemoveFromCart" />
     </type>
+
+    <!-- Allow the configured tracking host (TAGGRS subdomain / custom GTM URL) in the Content Security Policy -->
+    <type name="Magento\Csp\Model\CompositePolicyCollector">
+        <arguments>
+            <argument name="collectors" xsi:type="array">
+                <item name="taggrs_tracking_host" xsi:type="object" sortOrder="4">Taggrs\DataLayer\Model\Csp\TrackingHostCollector\Proxy</item>
+            </argument>
+        </arguments>
+    </type>
 </config>

@@ -15,15 +15,22 @@
                 <field id="gtm_code" translate="label" type="text" sortOrder="1"
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Google Tag Manager Code</label>
-                    <comment>Required: You can fill in your Google Tag Manager web container ID.
-                        Be careful there are no other GTM-tags present in the source code.</comment>
-                    <validate>required-entry</validate>
+                    <comment>Required, unless a Container Identifier is filled in: your Google Tag Manager web
+                        container ID (GTM-XXXXXXX). Be careful there are no other GTM-tags present in the source code.</comment>
                 </field>
                 <field id="gtm_url" translate="label" type="text" sortOrder="1"
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Google Tag Manager URL</label>
                     <comment>Optional: default is www.googletagmanager.com
-                        (make sure to exclude protocol (http(s)://)</comment>
+                        (make sure to exclude protocol (http(s)://). Required for the Container Identifier: enter your TAGGRS subdomain.</comment>
+                </field>
+                <field id="container_identifier" translate="label" type="text" sortOrder="1"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Container Identifier</label>
+                    <comment>Optional: TAGGRS enhanced tracking. When filled in (together with the Google Tag Manager URL /
+                        TAGGRS subdomain), the TAGGRS script https://{subdomain}/{identifier}.js is loaded instead of the
+                        Google Tag Manager script, and the Google Tag Manager Code is not used. Leave empty to keep the
+                        Google Tag Manager script.</comment>
                 </field>
                 <field id="api_secret" translate="label" type="text" sortOrder="1"
                        showInDefault="1" showInWebsite="1" showInStore="1">

@@ -2,13 +2,14 @@
 
 namespace Taggrs\DataLayer\Block;
 
-use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\View\Element\Template;
 use Magento\Framework\View\Element\Template\Context;
 use Magento\Store\Model\ScopeInterface;
 use Taggrs\DataLayer\Helper\QuoteDataHelper;
+use Taggrs\DataLayer\Model\TrackingScriptConfig;
 
 /**
  * Renders the Google Tag Manager loading script
@@ -20,6 +21,8 @@ class Gtag extends Template
      */
     private QuoteDataHelper $quoteDataHelper;
 
+    private TrackingScriptConfig $trackingScriptConfig;
+
     /**
      * Class constructor
      *
@@ -30,10 +33,13 @@ class Gtag extends Template
     public function __construct(
         QuoteDataHelper $quoteDataHelper,
         Template\Context $context,
-        array $data = []
+        array $data = [],
+        ?TrackingScriptConfig $trackingScriptConfig = null
     ) {
         parent::__construct($context, $data);
         $this->quoteDataHelper = $quoteDataHelper;
+        $this->trackingScriptConfig = $trackingScriptConfig
+            ?? ObjectManager::getInstance()->get(TrackingScriptConfig::class);
     }
 
     /**
@@ -43,23 +49,33 @@ class Gtag extends Template
      */
     public function getGtmCode(): ?string
     {
-        $gtmCode = $this->_scopeConfig->getValue('taggrs_datalayer/gtm/gtm_code', ScopeInterface::SCOPE_STORE);
-
-        return is_string($gtmCode) ? trim($gtmCode) : null;
+        return $this->trackingScriptConfig->getGtmCode();
     }
 
     /**
-     * Get the Google Tag Manager URL
+     * Get the Google Tag Manager URL (host without protocol)
      *
      * @return string
      */
     public function getGtmUrl(): string
     {
-        if ($gtmUrl = $this->_scopeConfig->getValue('taggrs_datalayer/gtm/gtm_url', ScopeInterface::SCOPE_STORE)) {
-            return $gtmUrl;
-        }
+        return $this->trackingScriptConfig->getGtmUrl();
+    }
 
-        return 'www.googletagmanager.com';
+    /**
+     * Container Identifier of the TAGGRS enhanced tracking script
+     */
+    public function getContainerIdentifier(): ?string
+    {
+        return $this->trackingScriptConfig->getContainerIdentifier();
+    }
+
+    /**
+     * Render the TAGGRS enhanced tracking script instead of the classic GTM snippet
+     */
+    public function isEnhancedScript(): bool
+    {
+        return $this->trackingScriptConfig->isEnhancedScript();
     }
 
     /**

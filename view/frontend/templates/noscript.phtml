@@ -3,10 +3,17 @@
 /** @var \Magento\Framework\Escaper $escaper */
 
 $url = $block->getGtmUrl();
-$gtmCode = $block->getGtmCode();
 ?>
+<?php if ($block->isEnhancedScript()): ?>
+<!-- Server Side Tracking by Taggrs.io (noscript) -->
 <noscript>
-    <iframe src='https://<?= $escaper->escapeUrl($url); ?>/ns.html?id=<?= $escaper->escapeHtmlAttr($gtmCode) ?>'
-            height='0' width='0' style='display:none;visibility:hidden'>
-    </iframe>
+    <iframe src="https://<?= $escaper->escapeHtmlAttr($url) ?>/<?= $escaper->escapeHtmlAttr(rawurlencode((string) $block->getContainerIdentifier())) ?>.html"
+            height="0" width="0" style="display:none;visibility:hidden"></iframe>
 </noscript>
+<!-- End Server Side Tracking by Taggrs.io (noscript) -->
+<?php elseif ($gtmCode = $block->getGtmCode()): ?>
+<noscript>
+    <iframe src="https://<?= $escaper->escapeHtmlAttr($url) ?>/ns.html?id=<?= $escaper->escapeHtmlAttr(rawurlencode($gtmCode)) ?>"
+            height="0" width="0" style="display:none;visibility:hidden"></iframe>
+</noscript>
+<?php endif; ?>
