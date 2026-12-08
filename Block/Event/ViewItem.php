@@ -93,7 +93,7 @@ class ViewItem extends DataLayer
         }
 
         if ($product !== null) {
-            $price = (float)$product->getFinalPrice();
+            $price = $this->productHelper->getProductPrice($product);
 
             $item = [
                 'item_id' => $product->getSku(),

@@ -11,7 +11,9 @@ use Magento\Eav\Model\Entity\Collection\AbstractCollection;
 use Magento\Framework\Escaper;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Quote\Api\Data\CartInterface;
+use Magento\Framework\App\ObjectManager;
 use Magento\Sales\Api\Data\OrderInterface;
+use Taggrs\DataLayer\Model\PriceCalculator;
 
 class ProductHelper extends AbstractHelper
 {
@@ -23,6 +25,8 @@ class ProductHelper extends AbstractHelper
 
     private ProductRepositoryInterface $productRepository;
 
+    private PriceCalculator $priceCalculator;
+
 
     /**
      * @param Escaper $escaper
@@ -32,12 +36,14 @@ class ProductHelper extends AbstractHelper
         ListProduct $listProduct,
         CheckoutSession $checkoutSession,
         ProductRepositoryInterface $productRepository,
-        CategoryRepositoryInterface $categoryRepository
+        CategoryRepositoryInterface $categoryRepository,
+        ?PriceCalculator $priceCalculator = null
     ) {
         $this->escaper            = $escaper;
         $this->listProduct        = $listProduct;
         $this->checkoutSession    = $checkoutSession;
         $this->productRepository  = $productRepository;
+        $this->priceCalculator    = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
         $this->categoryRepository = $categoryRepository;
 
         parent::__construct($categoryRepository);
@@ -65,12 +71,22 @@ class ProductHelper extends AbstractHelper
         $item = [
             'item_id'       => $product->getSku(),
             'item_name'     => $product->getName(),
-            'price'         => $product->getTypeId() !== 'configurable' ? $product->getPrice() : $product->getFinalPrice(),
+            'price'         => $this->priceCalculator->getProductPrice($product),
         ];
 
         $item = array_merge($item, $this->getCategoryNamesByProduct($product));
 
         return $item;
+    }
+
+    public function getProductPrice(ProductInterface $product): float
+    {
+        return $this->priceCalculator->getProductPrice($product);
+    }
+
+    public function getOrderValue(OrderInterface $order): float
+    {
+        return $this->priceCalculator->getOrderValue($order);
     }
 
     public function getItemsFromQuote(): array
@@ -80,7 +96,7 @@ class ProductHelper extends AbstractHelper
         foreach ($quoteItems as $quoteItem) {
             $item             = $this->getItemByProduct($quoteItem->getProduct());
             $item['item_id']  = $quoteItem->getSku();
-            $item['price']    = $quoteItem->getPriceInclTax();
+            $item['price']    = $this->priceCalculator->getQuoteItemPrice($quoteItem);
             $item['quantity'] = $quoteItem->getQty();
 
 

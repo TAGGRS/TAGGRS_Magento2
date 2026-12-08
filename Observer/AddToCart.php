@@ -73,52 +73,15 @@ class AddToCart extends DataLayer implements ObserverInterface
 
     public function getEcommerce(): array
     {
-        try {
-            $quote = $this->checkoutSession->getQuote();
-        } catch (NoSuchEntityException|LocalizedException $e) {
+        $ecommerce = $this->quoteDataHelper->getAddToCartEcommerce();
+        if ($ecommerce === []) {
             return [];
         }
-
-        $max      = 0;
-        $lastItem = null;
-
-        foreach ($quote->getAllVisibleItems() as $quoteItem) {
-            if ($quoteItem->getId() > $max) {
-                $max      = $quoteItem->getId();
-                $lastItem = $quoteItem;
-            }
-        }
-
-        if ($lastItem === null) {
-            return [];
-        }
-
-        if ($lastItem->getProduct()->getTypeId() === 'configurable') {
-            $configProduct        = $this->productRepository->getById($lastItem->getProduct()->getId());
-            $item['item_id']      = $configProduct->getSku();
-            $item['item_variant'] = $lastItem->getSku();
-        } else {
-            $item['item_id'] = $lastItem->getSku();
-        }
-
-        $item['item_name'] = $lastItem->getName();
-        $item['price']     = (float) $lastItem->getPriceInclTax();
-        $item['quantity']  = $lastItem->getQty();
-
-        if ($lastItem->getDiscountAmount() > 0) {
-            $item['discount'] = $lastItem->getDiscountAmount();
-        }
-
-        if ($lastItem->getQuote()->getCouponCode()) {
-            $item['coupon'] = $lastItem->getQuote()->getCouponCode();
-        }
-
-        $item = array_merge($item, $this->quoteDataHelper->getCategoryNamesByProduct($lastItem->getProduct()));
 
         return [
-            'value'     => (float) $this->checkoutSession->getQuote()->getGrandTotal(),
+            'value'     => $ecommerce['value'],
             'currency'  => $this->storeManager->getStore()->getCurrentCurrency()->getCode(),
-            'items'     => [$item],
+            'items'     => $ecommerce['items'],
             'user_data' => $this->getUserData(),
         ];
     }

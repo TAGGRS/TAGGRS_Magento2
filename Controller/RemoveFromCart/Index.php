@@ -50,15 +50,8 @@ class Index extends AbstractDataLayerController
         foreach ($quote->getAllVisibleItems() as $quoteItem) {
 
             if ($quoteItem->getId() == $quoteItemId) {
-                $ecommerce['value'] = floatval($quoteItem->getPriceInclTax()) * $quoteItem->getQty();
-                $item = [];
-                $item['item_id'] = $quoteItem->getSku();
-                $item['item_name'] = $quoteItem->getProduct()->getName();
-                $item['price'] = floatval($quoteItem->getPriceInclTax());
-                $item['quantity'] = $quoteItem->getQty();
-
-                $item = array_merge($item, $this->quoteDataHelper->getCategoryNamesByProduct($quoteItem->getProduct()));
-
+                $item = $this->quoteDataHelper->getItemFromQuoteItem($quoteItem);
+                $ecommerce['value'] = round($item['price'] * $item['quantity'], 4);
                 $ecommerce['items'] = [$item];
                 break;
             }

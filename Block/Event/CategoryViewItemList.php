@@ -83,10 +83,23 @@ class CategoryViewItemList extends DataLayer
         }
 
         return [
+            'currency' => $this->getCurrencyCode(),
             'item_list_id' => $category !== null ? $category->getId() : null,
             'item_list_name' => $category !== null ? $category->getName() : null,
             'items' => $items,
             'user_data' => $this->getUserData(),
         ];
+    }
+
+    /**
+     * Currency code of the current store, or null when it cannot be determined
+     */
+    private function getCurrencyCode(): ?string
+    {
+        try {
+            return $this->_storeManager->getStore()->getCurrentCurrency()->getCode();
+        } catch (\Magento\Framework\Exception\NoSuchEntityException|\Magento\Framework\Exception\LocalizedException $e) {
+            return null;
+        }
     }
 }

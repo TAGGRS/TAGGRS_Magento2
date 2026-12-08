@@ -68,7 +68,7 @@ class BeginCheckout extends DataLayer
             $currency = null;
         }
 
-        $total = (float)$this->quoteDataHelper->getQuote()->getGrandTotal();
+        $total = $this->quoteDataHelper->getQuoteValue();
         $items = $this->quoteDataHelper->getItemsFromQuote();
 
         return [

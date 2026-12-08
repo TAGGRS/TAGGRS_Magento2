@@ -14,6 +14,9 @@ use Magento\Quote\Model\Quote;
 use Magento\SalesRule\Api\Data\CouponInterface;
 use Magento\SalesRule\Model\CouponFactory;
 use Magento\Store\Model\StoreManagerInterface;
+use Magento\Framework\App\ObjectManager;
+use Magento\Quote\Model\Quote\Item\AbstractItem;
+use Taggrs\DataLayer\Model\PriceCalculator;
 
 /**
  * To retrieve data from current customer quote
@@ -26,6 +29,7 @@ class QuoteDataHelper extends AbstractHelper
 
     private CategoryCollectionFactory $categoryCollectionFactory;
     private StoreManagerInterface $storeManager;
+    private PriceCalculator $priceCalculator;
 
     public function __construct(
         Session $checkoutSession,
@@ -33,7 +37,8 @@ class QuoteDataHelper extends AbstractHelper
         CategoryRepositoryInterface $categoryRepository,
         ProductRepositoryInterface $productRepository,
         CategoryCollectionFactory $categoryCollectionFactory,
-        StoreManagerInterface $storeManager
+        StoreManagerInterface $storeManager,
+        ?PriceCalculator $priceCalculator = null
     ) {
         $this->checkoutSession = $checkoutSession;
         $this->couponFactory = $couponFactory;
@@ -41,6 +46,7 @@ class QuoteDataHelper extends AbstractHelper
 
         $this->categoryCollectionFactory = $categoryCollectionFactory;
         $this->storeManager = $storeManager;
+        $this->priceCalculator = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
 
         parent::__construct($categoryRepository);
     }
@@ -115,7 +121,23 @@ class QuoteDataHelper extends AbstractHelper
             return $out;
         }
 
-        // Configurable: try to get the selected simple sku from options
+        // Configurable: the quote item sku is the child sku, and Product::getSku() of a configurable with a
+        // selected child also returns the child sku. The raw "sku" attribute is the parent sku.
+        $parentSku = (string) $product->getData('sku');
+        if ($parentSku !== '') {
+            $simpleOption = $quoteItem->getOptionByCode('simple_product');
+            $variantSku = ($simpleOption && $simpleOption->getProduct())
+                ? (string) $simpleOption->getProduct()->getSku()
+                : (string) $quoteItem->getSku();
+
+            $out['item_id'] = $parentSku;
+            if ($variantSku !== '' && $variantSku !== $parentSku) {
+                $out['item_variant'] = $variantSku;
+            }
+            return $out;
+        }
+
+        // Fallbacks: try to get the selected simple sku from options
         $simpleSku = $quoteItem->getProductOptionByCode('simple_sku');
 
         // Many setups: quoteItem sku = parent sku, simple_sku = variant
@@ -145,11 +167,46 @@ class QuoteDataHelper extends AbstractHelper
         $item = [
             'item_id' => $product->getSku(),
             'item_name' => $product->getName(),
-            'price' => $product->getTypeId() !== 'configurable' ? $product->getPrice() : $product->getFinalPrice(),
+            'price' => $this->priceCalculator->getProductPrice($product),
         ];
 
         // No bulk map here (single product context), fallback path is cached anyway
         return array_merge($item, $this->getCategoryNamesByProduct($product, 5, null));
+    }
+
+    /**
+     * GA4 item for one (visible) quote item: parent sku as item_id, child sku as item_variant.
+     *
+     * @param array<int, array{name:string, level:int}>|null $categoryMap
+     */
+    public function getItemFromQuoteItem(
+        AbstractItem $quoteItem,
+        ?array $categoryMap = null,
+        bool $includeDiscount = false,
+        bool $includeCouponCode = false
+    ): array {
+        $ids = $this->resolveItemIdsFromQuoteItem($quoteItem);
+
+        $item = ['item_id' => $ids['item_id']];
+        if (!empty($ids['item_variant'])) {
+            $item['item_variant'] = $ids['item_variant'];
+        }
+
+        $item['item_name'] = $quoteItem->getName();
+        $item['price'] = $this->priceCalculator->getQuoteItemPrice($quoteItem);
+        $item['quantity'] = (float) $quoteItem->getQty();
+
+        if ($includeDiscount) {
+            $item['discount'] = (float) $quoteItem->getDiscountAmount();
+        }
+
+        $couponCode = $quoteItem->getQuote() ? $quoteItem->getQuote()->getCouponCode() : null;
+        if ($includeCouponCode && $couponCode) {
+            $item['coupon'] = $couponCode;
+        }
+
+        // Bulk categories + max 5 + deepest first
+        return array_merge($item, $this->getCategoryNamesByProduct($quoteItem->getProduct(), 5, $categoryMap));
     }
 
     public function getItemsFromQuote(bool $includeDiscount = false, bool $includeCouponCode = false): array
@@ -158,40 +215,62 @@ class QuoteDataHelper extends AbstractHelper
             return [];
         }
         $quote = $this->checkoutSession->getQuote();
-        $quoteItems = $quote->getAllVisibleItems();
-
         $categoryMap = $this->preloadCategoryMapFromQuote($quote);
 
         $items = [];
-        foreach ($quoteItems as $quoteItem) {
-            $item = []; // IMPORTANT: reset per item
-
-            // id/variant without repo call
-            $ids = $this->resolveItemIdsFromQuoteItem($quoteItem);
-            $item['item_id'] = $ids['item_id'];
-            if (!empty($ids['item_variant'])) {
-                $item['item_variant'] = $ids['item_variant'];
-            }
-
-            $item['item_name'] = $quoteItem->getName();
-            $item['price'] = (float) $quoteItem->getPriceInclTax();
-            $item['quantity'] = $quoteItem->getQty();
-
-            if ($includeDiscount) {
-                $item['discount'] = $quoteItem->getDiscountAmount();
-            }
-
-            if ($includeCouponCode && $quoteItem->getQuote()->getCouponCode()) {
-                $item['coupon'] = $quoteItem->getQuote()->getCouponCode();
-            }
-
-            // Bulk categories + max 5 + deepest first
-            $item = array_merge($item, $this->getCategoryNamesByProduct($quoteItem->getProduct(), 5, $categoryMap));
-
-            $items[] = $item;
+        foreach ($quote->getAllVisibleItems() as $quoteItem) {
+            $items[] = $this->getItemFromQuoteItem($quoteItem, $categoryMap, $includeDiscount, $includeCouponCode);
         }
 
         return $items;
+    }
+
+    /**
+     * `value` for quote-based events (grand total, or items excl. tax: see PriceCalculator)
+     */
+    public function getQuoteValue(): float
+    {
+        try {
+            return $this->priceCalculator->getQuoteValue($this->checkoutSession->getQuote());
+        } catch (NoSuchEntityException|LocalizedException $e) {
+            return 0.0;
+        }
+    }
+
+    /**
+     * items + value for add_to_cart: the most recently added quote item.
+     *
+     * @return array{value?: float, items?: array}
+     */
+    public function getAddToCartEcommerce(): array
+    {
+        try {
+            $quote = $this->checkoutSession->getQuote();
+        } catch (NoSuchEntityException|LocalizedException $e) {
+            return [];
+        }
+
+        $lastItem = null;
+        foreach ($quote->getAllVisibleItems() as $quoteItem) {
+            if ($lastItem === null || (int) $quoteItem->getId() > (int) $lastItem->getId()) {
+                $lastItem = $quoteItem;
+            }
+        }
+
+        if ($lastItem === null) {
+            return [];
+        }
+
+        $item = $this->getItemFromQuoteItem($lastItem, null, false, true);
+        if ((float) $lastItem->getDiscountAmount() > 0) {
+            $item['discount'] = (float) $lastItem->getDiscountAmount();
+        }
+
+        return [
+            // value of the added item(s), not of the whole cart
+            'value' => round($item['price'] * $item['quantity'], 4),
+            'items' => [$item],
+        ];
     }
 
     public function getQuoteData(): array
@@ -205,21 +284,7 @@ class QuoteDataHelper extends AbstractHelper
 
             $data = [];
             foreach ($quote->getAllVisibleItems() as $quoteItem) {
-                $ids = $this->resolveItemIdsFromQuoteItem($quoteItem);
-
-                $item = [
-                    'item_id' => $ids['item_id'],
-                    'item_name' => $quoteItem->getName(),
-                    'price' => (float) $quoteItem->getPriceInclTax(),
-                    'quantity' => $quoteItem->getQty(),
-                ];
-
-                if (!empty($ids['item_variant'])) {
-                    $item['item_variant'] = $ids['item_variant'];
-                }
-
-                $item = $item + $this->getCategoryNamesByProduct($quoteItem->getProduct(), 5, $categoryMap);
-                $data[$quoteItem->getItemId()] = $item;
+                $data[$quoteItem->getItemId()] = $this->getItemFromQuoteItem($quoteItem, $categoryMap);
             }
 
             return $data;

@@ -44,7 +44,21 @@
                 </field>
             </group>
 
-            <group id="events" translate="label" type="text" sortOrder="10"
+            <group id="prices" translate="label" type="text" sortOrder="15"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Prices</label>
+                <field id="exclude_tax" translate="label" type="select" sortOrder="1"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Send prices excluding tax (GA4)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Yes: items[].price excluding tax and ecommerce.value = items excluding tax, after
+                        discount, without shipping (as GA4 recommends). No (default): prices as before, including tax,
+                        and value = grand total including tax and shipping. Changing this changes the revenue reported
+                        in GA4.</comment>
+                </field>
+            </group>
+
+            <group id="events" translate="label" type="text" sortOrder="20"
                    showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Events</label>
                 <field id="view_item_list" translate="label" type="select" sortOrder="1"

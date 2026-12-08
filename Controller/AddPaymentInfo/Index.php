@@ -33,7 +33,7 @@ class Index extends AbstractDataLayerController
 
     public function getEcommerce(): array
     {
-        $total = (float)$this->quoteDataHelper->getQuote()->getGrandTotal();
+        $total = $this->quoteDataHelper->getQuoteValue();
 
         return [
             'currency' => $this->getCurrency(),

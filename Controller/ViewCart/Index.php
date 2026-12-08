@@ -55,7 +55,7 @@ class Index extends AbstractDataLayerController
         return [
             'currency' => $this->getCurrency(),
             'coupon' => $this->quoteDataHelper->getQuote()->getCouponCode() ?? null,
-            'value' => (float)$this->checkoutSession->getQuote()->getGrandTotal(),
+            'value' => $this->quoteDataHelper->getQuoteValue(),
             'items' => $items,
             'user_data' => $this->getUserData(),
         ];

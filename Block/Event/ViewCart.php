@@ -78,11 +78,7 @@ class ViewCart extends DataLayer
 
         $items = $this->quoteDataHelper->getItemsFromQuote();
 
-        try {
-            $value = (float) $this->checkoutSession->getQuote()->getGrandTotal();
-        } catch ( NoSuchEntityException|LocalizedException $e ) {
-            $value = 0;
-        }
+        $value = $this->quoteDataHelper->getQuoteValue();
 
         return [
             'currency' => $currency,

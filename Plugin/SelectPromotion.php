@@ -5,6 +5,7 @@ namespace Taggrs\DataLayer\Plugin;
 use Magento\Checkout\Controller\Cart\CouponPost;
 use Magento\Customer\Model\Session;
 use Magento\Framework\Controller\Result\Redirect;
+use Magento\Store\Model\StoreManagerInterface;
 use Taggrs\DataLayer\Api\DataLayerInterface;
 use Taggrs\DataLayer\Helper\QuoteDataHelper;
 use Taggrs\DataLayer\Helper\UserDataHelper;
@@ -17,6 +18,8 @@ class SelectPromotion implements DataLayerInterface
 
     private QuoteDataHelper $quoteDataHelper;
 
+    private StoreManagerInterface $storeManager;
+
 
     private string $couponCode = '';
 
@@ -25,11 +28,13 @@ class SelectPromotion implements DataLayerInterface
     public function __construct(
         Session $session,
         UserDataHelper $userDataHelper,
-        QuoteDataHelper $quoteDataHelper
+        QuoteDataHelper $quoteDataHelper,
+        StoreManagerInterface $storeManager
     ) {
         $this->session = $session;
         $this->userDataHelper = $userDataHelper;
         $this->quoteDataHelper = $quoteDataHelper;
+        $this->storeManager = $storeManager;
     }
 
     public function afterExecute(CouponPost $subject, Redirect $result)
@@ -58,6 +63,7 @@ class SelectPromotion implements DataLayerInterface
     public function getEcommerce(): array
     {
         return [
+            'currency' => $this->storeManager->getStore()->getCurrentCurrency()->getCode(),
             'promotion_id' => $this->couponId,
             'promotion_name' => $this->couponCode,
             'items' => $this->quoteDataHelper->getItemsFromQuote(true, true)

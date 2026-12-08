@@ -71,15 +71,22 @@ class Purchase extends DataLayer
             $currency = null;
         }
 
-        return [
+        $ecommerce = [
             'transaction_id' => $order->getIncrementId(),
             'currency' => $currency,
-            'value' => (float)$order->getGrandTotal(),
+            'value' => $this->productHelper->getOrderValue($order),
             'tax' => (float)$order->getTaxAmount(),
             'shipping' => (float)$order->getShippingAmount(),
-            'items' => $this->productHelper->getItemsFromOrder($order),
-            'user_data' => $this->getUserData()
         ];
+
+        if ($order->getCouponCode()) {
+            $ecommerce['coupon'] = $order->getCouponCode();
+        }
+
+        $ecommerce['items'] = $this->productHelper->getItemsFromOrder($order);
+        $ecommerce['user_data'] = $this->getUserData();
+
+        return $ecommerce;
     }
 
     /**

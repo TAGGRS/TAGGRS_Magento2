@@ -26,6 +26,11 @@ class SearchResultsViewItemList extends DataLayer
     private ProductViewDataHelper $productHelper;
 
     /**
+     * @var CategoryRepositoryInterface kept for backwards compatibility of the constructor
+     */
+    private CategoryRepositoryInterface $categoryRepository;
+
+    /**
      * Class constructor
      *
      * @param RequestInterface $request
@@ -72,10 +77,23 @@ class SearchResultsViewItemList extends DataLayer
         $items = $this->productHelper->getItemsByCollection($collection);
 
         return [
+            'currency' => $this->getCurrencyCode(),
             'item_list_id' => 'search_results',
             'item_list_name' => 'Search Results for "'. $query .'"',
             'items' => $items,
             'user_data' => $this->getUserData(),
         ];
+    }
+
+    /**
+     * Currency code of the current store, or null when it cannot be determined
+     */
+    private function getCurrencyCode(): ?string
+    {
+        try {
+            return $this->_storeManager->getStore()->getCurrentCurrency()->getCode();
+        } catch (\Magento\Framework\Exception\NoSuchEntityException|\Magento\Framework\Exception\LocalizedException $e) {
+            return null;
+        }
     }
 }

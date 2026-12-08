@@ -8,7 +8,9 @@ use Magento\Catalog\Api\ProductRepositoryInterface;
 use Magento\Catalog\Block\Product\ListProduct;
 use Magento\Checkout\Model\Session as CheckoutSession;
 use Magento\Eav\Model\Entity\Collection\AbstractCollection;
+use Magento\Framework\App\ObjectManager;
 use Magento\Sales\Api\Data\OrderInterface;
+use Taggrs\DataLayer\Model\PriceCalculator;
 
 class ProductViewDataHelper extends AbstractHelper
 {
@@ -17,14 +19,18 @@ class ProductViewDataHelper extends AbstractHelper
 
     private ProductRepositoryInterface $productRepository;
 
+    private PriceCalculator $priceCalculator;
+
     public function __construct(
         ListProduct $listProduct,
         CheckoutSession $checkoutSession,
         ProductRepositoryInterface $productRepository,
-        CategoryRepositoryInterface $categoryRepository
+        CategoryRepositoryInterface $categoryRepository,
+        ?PriceCalculator $priceCalculator = null
     ) {
         $this->listProduct = $listProduct;
         $this->productRepository = $productRepository;
+        $this->priceCalculator = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
 
         parent::__construct($categoryRepository);
     }
@@ -51,10 +57,20 @@ class ProductViewDataHelper extends AbstractHelper
         $item = [
             'item_id' => $product->getSku(),
             'item_name' => $product->getName(),
-            'price' => $product->getTypeId() !== 'configurable' ? (float)$product->getPrice() : (float)$product->getFinalPrice(),
+            'price' => $this->priceCalculator->getProductPrice($product),
         ];
 
         return array_merge($item, $this->getCategoryNamesByProduct($product));
+    }
+
+    public function getProductPrice(ProductInterface $product): float
+    {
+        return $this->priceCalculator->getProductPrice($product);
+    }
+
+    public function getOrderValue(OrderInterface $order): float
+    {
+        return $this->priceCalculator->getOrderValue($order);
     }
 
 
