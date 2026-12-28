@@ -10,6 +10,7 @@ use Magento\Checkout\Model\Session as CheckoutSession;
 use Magento\Eav\Model\Entity\Collection\AbstractCollection;
 use Magento\Framework\App\ObjectManager;
 use Magento\Sales\Api\Data\OrderInterface;
+use Taggrs\DataLayer\Model\ItemIdResolver;
 use Taggrs\DataLayer\Model\PriceCalculator;
 
 class ProductViewDataHelper extends AbstractHelper
@@ -21,16 +22,20 @@ class ProductViewDataHelper extends AbstractHelper
 
     private PriceCalculator $priceCalculator;
 
+    private ItemIdResolver $itemIdResolver;
+
     public function __construct(
         ListProduct $listProduct,
         CheckoutSession $checkoutSession,
         ProductRepositoryInterface $productRepository,
         CategoryRepositoryInterface $categoryRepository,
-        ?PriceCalculator $priceCalculator = null
+        ?PriceCalculator $priceCalculator = null,
+        ?ItemIdResolver $itemIdResolver = null
     ) {
         $this->listProduct = $listProduct;
         $this->productRepository = $productRepository;
         $this->priceCalculator = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
+        $this->itemIdResolver = $itemIdResolver ?? ObjectManager::getInstance()->get(ItemIdResolver::class);
 
         parent::__construct($categoryRepository);
     }
@@ -55,7 +60,7 @@ class ProductViewDataHelper extends AbstractHelper
     public function getItemByProduct(ProductInterface $product): array
     {
         $item = [
-            'item_id' => $product->getSku(),
+            'item_id' => $this->itemIdResolver->getProductItemId($product),
             'item_name' => $product->getName(),
             'price' => $this->priceCalculator->getProductPrice($product),
         ];
@@ -85,11 +90,7 @@ class ProductViewDataHelper extends AbstractHelper
             $product = $this->productRepository->getById($orderItem->getProductId());
 
 
-            $item = [];
-            $item['item_id'] = $product->getSku();
-            if ($product->getSku() !== $orderItem->getSku()) {
-                $item['item_variant'] = $orderItem->getSku();
-            }
+            $item = $this->itemIdResolver->getOrderItemIds($orderItem, $product);
 
             $item['item_name'] = $orderItem->getName();
             $item['price'] = (float)$orderItem->getPrice();

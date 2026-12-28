@@ -5,6 +5,9 @@
             <prices>
                 <exclude_tax>0</exclude_tax>
             </prices>
+            <items>
+                <item_id>sku</item_id>
+            </items>
         </taggrs_datalayer>
     </default>
 </config>

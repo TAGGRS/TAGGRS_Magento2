@@ -65,6 +65,19 @@
                 </field>
             </group>
 
+            <group id="items" translate="label" type="text" sortOrder="16"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Items</label>
+                <field id="item_id" translate="label" type="select" sortOrder="1"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Item ID</label>
+                    <source_model>Taggrs\DataLayer\Model\Config\Source\ItemId</source_model>
+                    <comment>The identifier sent as items[].item_id. Choose the one that matches the id in your Google
+                        Merchant Center feed. SKU (default): the product SKU. Product ID: the Magento product ID
+                        (entity_id).</comment>
+                </field>
+            </group>
+
             <group id="events" translate="label" type="text" sortOrder="20"
                    showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Events</label>

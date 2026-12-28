@@ -96,7 +96,7 @@ class ViewItem extends DataLayer
             $price = $this->productHelper->getProductPrice($product);
 
             $item = [
-                'item_id' => $product->getSku(),
+                'item_id' => $this->productHelper->getItemId($product),
                 'item_name' => $product->getName(),
                 'price' => $price,
             ];

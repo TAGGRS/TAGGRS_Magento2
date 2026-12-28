@@ -56,6 +56,13 @@ This tab is to configure GTM.
 - *Yes*: as recommended by GA4. `items[].price` excludes tax, and `value` is the sum of the items excluding tax, after
   discount, without shipping. Changing this setting changes the revenue reported in GA4.
 
+### Items
+**Item ID**
+
+The identifier sent as `items[].item_id`. Choose the one that matches the `id` in your Google Merchant Center feed.
+- *SKU* (default): the product SKU.
+- *Product ID*: the Magento product ID (`entity_id`).
+
 ### Events
 Per-event settings to enable or disable measuring
 
@@ -153,6 +160,12 @@ This event is triggered on the Checkout Thank You page. Because in some cases cu
 This DataLayer is rendered in the backend using [Taggrs\DataLayer\Block\Event\Purchase](Block/Event/Purchase.php).
 
 ## Changelog
+
+### Unreleased
+New
+- New setting *Items > Item ID*: send the product ID instead of the SKU as `item_id` (default *SKU*, so existing shops
+  are unchanged).
+- Item IDs of all events are resolved in one class, `Model/ItemIdResolver`.
 
 ### 1.1.0 (2026-12-08)
 Compatibility
