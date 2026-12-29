@@ -16,6 +16,7 @@ use Magento\SalesRule\Model\CouponFactory;
 use Magento\Store\Model\StoreManagerInterface;
 use Magento\Framework\App\ObjectManager;
 use Magento\Quote\Model\Quote\Item\AbstractItem;
+use Taggrs\DataLayer\Model\ItemIdResolver;
 use Taggrs\DataLayer\Model\PriceCalculator;
 
 /**
@@ -30,6 +31,7 @@ class QuoteDataHelper extends AbstractHelper
     private CategoryCollectionFactory $categoryCollectionFactory;
     private StoreManagerInterface $storeManager;
     private PriceCalculator $priceCalculator;
+    private ItemIdResolver $itemIdResolver;
 
     public function __construct(
         Session $checkoutSession,
@@ -38,7 +40,8 @@ class QuoteDataHelper extends AbstractHelper
         ProductRepositoryInterface $productRepository,
         CategoryCollectionFactory $categoryCollectionFactory,
         StoreManagerInterface $storeManager,
-        ?PriceCalculator $priceCalculator = null
+        ?PriceCalculator $priceCalculator = null,
+        ?ItemIdResolver $itemIdResolver = null
     ) {
         $this->checkoutSession = $checkoutSession;
         $this->couponFactory = $couponFactory;
@@ -47,6 +50,7 @@ class QuoteDataHelper extends AbstractHelper
         $this->categoryCollectionFactory = $categoryCollectionFactory;
         $this->storeManager = $storeManager;
         $this->priceCalculator = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
+        $this->itemIdResolver = $itemIdResolver ?? ObjectManager::getInstance()->get(ItemIdResolver::class);
 
         parent::__construct($categoryRepository);
     }
@@ -101,71 +105,10 @@ class QuoteDataHelper extends AbstractHelper
         return $map;
     }
 
-    /**
-     * Resolve parent/variant skus without productRepository calls.
-     *
-     * @return array{item_id:string, item_variant?:string}
-     */
-    private function resolveItemIdsFromQuoteItem($quoteItem): array
-    {
-        // Default: simple / non-configurable
-        $itemId = (string) $quoteItem->getSku();
-        $out = ['item_id' => $itemId];
-
-        $product = $quoteItem->getProduct();
-        if (!$product) {
-            return $out;
-        }
-
-        if ($product->getTypeId() !== 'configurable') {
-            return $out;
-        }
-
-        // Configurable: the quote item sku is the child sku, and Product::getSku() of a configurable with a
-        // selected child also returns the child sku. The raw "sku" attribute is the parent sku.
-        $parentSku = (string) $product->getData('sku');
-        if ($parentSku !== '') {
-            $simpleOption = $quoteItem->getOptionByCode('simple_product');
-            $variantSku = ($simpleOption && $simpleOption->getProduct())
-                ? (string) $simpleOption->getProduct()->getSku()
-                : (string) $quoteItem->getSku();
-
-            $out['item_id'] = $parentSku;
-            if ($variantSku !== '' && $variantSku !== $parentSku) {
-                $out['item_variant'] = $variantSku;
-            }
-            return $out;
-        }
-
-        // Fallbacks: try to get the selected simple sku from options
-        $simpleSku = $quoteItem->getProductOptionByCode('simple_sku');
-
-        // Many setups: quoteItem sku = parent sku, simple_sku = variant
-        if (is_string($simpleSku) && $simpleSku !== '') {
-            $out['item_variant'] = $simpleSku;
-            // keep item_id as parent sku (quoteItem sku)
-            return $out;
-        }
-
-        // Fallback: sometimes quoteItem sku is simple sku; try to infer parent from "super_product_config"
-        $cfg = $quoteItem->getProductOptionByCode('super_product_config');
-        if (is_array($cfg) && !empty($cfg['product_id'])) {
-            try {
-                $parent = $this->productRepository->getById((int)$cfg['product_id']);
-                $out['item_id'] = (string) $parent->getSku();
-                $out['item_variant'] = (string) $quoteItem->getSku();
-            } catch (\Throwable $e) {
-                // keep defaults
-            }
-        }
-
-        return $out;
-    }
-
     public function getItemByProduct(ProductInterface $product): array
     {
         $item = [
-            'item_id' => $product->getSku(),
+            'item_id' => $this->itemIdResolver->getProductItemId($product),
             'item_name' => $product->getName(),
             'price' => $this->priceCalculator->getProductPrice($product),
         ];
@@ -175,7 +118,7 @@ class QuoteDataHelper extends AbstractHelper
     }
 
     /**
-     * GA4 item for one (visible) quote item: parent sku as item_id, child sku as item_variant.
+     * GA4 item for one (visible) quote item.
      *
      * @param array<int, array{name:string, level:int}>|null $categoryMap
      */
@@ -185,12 +128,7 @@ class QuoteDataHelper extends AbstractHelper
         bool $includeDiscount = false,
         bool $includeCouponCode = false
     ): array {
-        $ids = $this->resolveItemIdsFromQuoteItem($quoteItem);
-
-        $item = ['item_id' => $ids['item_id']];
-        if (!empty($ids['item_variant'])) {
-            $item['item_variant'] = $ids['item_variant'];
-        }
+        $item = $this->itemIdResolver->getQuoteItemIds($quoteItem);
 
         $item['item_name'] = $quoteItem->getName();
         $item['price'] = $this->priceCalculator->getQuoteItemPrice($quoteItem);

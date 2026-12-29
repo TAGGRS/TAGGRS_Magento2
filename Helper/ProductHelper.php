@@ -13,6 +13,7 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Quote\Api\Data\CartInterface;
 use Magento\Framework\App\ObjectManager;
 use Magento\Sales\Api\Data\OrderInterface;
+use Taggrs\DataLayer\Model\ItemIdResolver;
 use Taggrs\DataLayer\Model\PriceCalculator;
 
 class ProductHelper extends AbstractHelper
@@ -27,6 +28,8 @@ class ProductHelper extends AbstractHelper
 
     private PriceCalculator $priceCalculator;
 
+    private ItemIdResolver $itemIdResolver;
+
 
     /**
      * @param Escaper $escaper
@@ -37,13 +40,15 @@ class ProductHelper extends AbstractHelper
         CheckoutSession $checkoutSession,
         ProductRepositoryInterface $productRepository,
         CategoryRepositoryInterface $categoryRepository,
-        ?PriceCalculator $priceCalculator = null
+        ?PriceCalculator $priceCalculator = null,
+        ?ItemIdResolver $itemIdResolver = null
     ) {
         $this->escaper            = $escaper;
         $this->listProduct        = $listProduct;
         $this->checkoutSession    = $checkoutSession;
         $this->productRepository  = $productRepository;
         $this->priceCalculator    = $priceCalculator ?? ObjectManager::getInstance()->get(PriceCalculator::class);
+        $this->itemIdResolver     = $itemIdResolver ?? ObjectManager::getInstance()->get(ItemIdResolver::class);
         $this->categoryRepository = $categoryRepository;
 
         parent::__construct($categoryRepository);
@@ -69,7 +74,7 @@ class ProductHelper extends AbstractHelper
     public function getItemByProduct(ProductInterface $product): array
     {
         $item = [
-            'item_id'       => $product->getSku(),
+            'item_id'       => $this->getItemId($product),
             'item_name'     => $product->getName(),
             'price'         => $this->priceCalculator->getProductPrice($product),
         ];
@@ -77,6 +82,11 @@ class ProductHelper extends AbstractHelper
         $item = array_merge($item, $this->getCategoryNamesByProduct($product));
 
         return $item;
+    }
+
+    public function getItemId(ProductInterface $product): string
+    {
+        return $this->itemIdResolver->getProductItemId($product);
     }
 
     public function getProductPrice(ProductInterface $product): float
@@ -95,7 +105,7 @@ class ProductHelper extends AbstractHelper
         $items      = [];
         foreach ($quoteItems as $quoteItem) {
             $item             = $this->getItemByProduct($quoteItem->getProduct());
-            $item['item_id']  = $quoteItem->getSku();
+            $item             = array_merge($item, $this->itemIdResolver->getQuoteItemIds($quoteItem));
             $item['price']    = $this->priceCalculator->getQuoteItemPrice($quoteItem);
             $item['quantity'] = $quoteItem->getQty();
 
